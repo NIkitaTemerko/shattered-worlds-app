@@ -1,0 +1,53 @@
+name: Quality
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: just check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      MISE_DISABLE_TOOLS: cargo:cargo-packager
+      NEXTEST_PROFILE: ci
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/toolchain
+      - name: Check tag against workspace version
+        if: github.ref_type == 'tag'
+        shell: python
+        run: |
+          import os, tomllib
+          from pathlib import Path
+
+          package = tomllib.loads(Path("Cargo.toml").read_text(encoding="utf-8"))["workspace"]["package"]
+          expected = "v" + package["version"]
+          if os.environ["GITHUB_REF_NAME"] != expected:
+              raise SystemExit(f"Expected tag {expected} for this workspace version")
+      - name: Install Bevy build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            g++ pkg-config libx11-dev libasound2-dev libudev-dev libxkbcommon-x11-0
+      - uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4.3.0
+        with:
+          version: "2026.12.1"
+          cache: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref_type == 'branch') }}
+          github_token: ""
+          env: false
+      - run: just check
+      - name: Collect nextest report
+        if: "${{ !cancelled() && hashFiles('target/nextest/ci/junit.xml') != '' }}"
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nextest-report
+          path: target/nextest/ci/junit.xml
+          retention-days: 7

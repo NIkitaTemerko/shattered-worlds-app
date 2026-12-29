@@ -1,4 +1,5 @@
 {
+  "name": "sw-client",
   "productName": "Shattered Worlds",
   "identifier": "io.github.nikitatemerko.shatteredworlds",
   "publisher": "Shattered Worlds",
