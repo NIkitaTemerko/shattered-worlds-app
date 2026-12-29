@@ -11,7 +11,7 @@ publish = false
 [workspace.dependencies]
 sw-core = { path = "crates/core" }
 sw-rules = { path = "crates/rules" }
-bevy = { version = "=0.18.1", default-features = false, features = [
+bevy = { version = "=0.20.1", default-features = false, features = [
     "std", "default_app", "multi_threaded", "bevy_winit", "x11", "2d_bevy_render",
 ] }
 proptest = "=1.12.0"
