@@ -1,0 +1,7 @@
+{
+  "productName": "Shattered Worlds",
+  "identifier": "io.github.nikitatemerko.shatteredworlds",
+  "publisher": "Shattered Worlds",
+  "description": "Осколки миров · виртуальный игровой стол",
+  "binaries": [{ "path": "shattered-worlds", "main": true }]
+}

@@ -1,0 +1,11 @@
+[book]
+title = "Осколки миров · Руководство разработчика"
+language = "ru"
+src = "src"
+
+[build]
+create-missing = false
+
+[output.html]
+default-theme = "navy"
+preferred-dark-theme = "navy"
