@@ -1,79 +1,92 @@
-"""Small cross-platform checks shared by just and GitHub Actions."""
+"""Validate the Cargo workspace and build the developer handbook."""
 from __future__ import annotations
 
 import argparse
-import os
+import json
 import re
 import shutil
 import subprocess
-import tomllib
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-MANIFEST = ROOT / "Cargo.toml"
-BOOK = ROOT / "target" / "manual"
-# Production dependencies only. The core cannot acquire a platform dependency
-# by renaming a package, putting it behind a target or using a build script.
+BOOK = ROOT / "target" / "manual" / "book"
 LAYERS = {"sw-core": set(), "sw-rules": {"sw-core"}}
 
 
-def read_toml(path):
-    return tomllib.loads(path.read_text(encoding="utf-8"))
+def check_layers(packages):
+    # Cargo resolves workspace inheritance, dependency aliases and target tables.
+    # --no-deps still lists every declared dependency, including optional ones.
+    by_name = {pkg["name"]: pkg for pkg in packages}
+    for name, allowed in LAYERS.items():
+        if name not in by_name:
+            raise ValueError(f"Missing workspace package: {name}")
+        for dep in by_name[name]["dependencies"]:
+            if dep["kind"] == "dev":
+                continue
+            other = dep["name"]
+            if other not in allowed:
+                raise ValueError(f"{name}: forbidden dependency on {other}")
+            # A registry package of the same name is not our local crate.
+            path = dep.get("path")
+            local = Path(by_name[other]["manifest_path"]).resolve().parent
+            if not path or Path(path).resolve() != local:
+                raise ValueError(f"{name}: {other} must be a workspace path dependency")
 
 
-def check_layer(manifest, workspace):
-    name = manifest["package"]["name"]
-    if name not in LAYERS:
-        return
-    for group in (manifest, *manifest.get("target", {}).values()):
-        for kind in ("dependencies", "build-dependencies"):
-            for alias, spec in group.get(kind, {}).items():
-                if isinstance(spec, dict) and spec.get("workspace"):
-                    spec = workspace["dependencies"][alias]
-                package = spec.get("package", alias) if isinstance(spec, dict) else alias
-                if package not in LAYERS[name]:
-                    raise ValueError(f"{name}: forbidden {kind} entry: {package}")
+def local_links(page, root):
+    links = set()
+    for href in re.findall(r"\]\(([^)]+)\)", page.read_text(encoding="utf-8")):
+        if "://" in href or href.startswith(("#", "mailto:")):
+            continue
+        dest = (page.parent / href.split("#")[0]).resolve()
+        if not dest.is_relative_to(root) or not dest.is_file():
+            raise ValueError(f"{page.name}: broken internal link {href}")
+        links.add(dest)
+    return links
+
+
+def check_docs(root):
+    root = root.resolve()
+    docs = root / "docs"
+    summary = docs / "SUMMARY.md"
+    chapters = local_links(summary, docs)
+    if not chapters:
+        raise ValueError("docs/SUMMARY.md has no chapters")
+    for page in docs.rglob("*.md"):
+        if page == summary:
+            continue
+        if page not in chapters:
+            raise ValueError(f"{page.relative_to(root)} is missing from SUMMARY.md")
+        local_links(page, docs)
+    for page in ("README.md", "AGENTS.md"):
+        local_links(root / page, root)
 
 
 def validate():
-    workspace = read_toml(MANIFEST)["workspace"]
-    names = set()
-    for member in workspace["members"]:
-        manifest = read_toml(ROOT / member / "Cargo.toml")
-        check_layer(manifest, workspace)
-        names.add(manifest["package"]["name"])
-    if not set(LAYERS).issubset(names):
-        raise ValueError("A protected crate is missing from the workspace")
-    for path in (ROOT / "docs").rglob("*.md"):
-        for href in re.findall(r"\]\(([^)]+)\)", path.read_text(encoding="utf-8")):
-            if "://" in href or href.startswith("#"):
-                continue
-            dest = (path.parent / href.split("#")[0]).resolve()
-            if not dest.is_relative_to(ROOT / "docs") or not dest.is_file():
-                raise ValueError(f"{path.name}: broken internal link {href}")
+    if not (ROOT / "Cargo.lock").is_file():
+        raise ValueError("Missing Cargo.lock. Restore the workspace lock file.")
+    metadata = subprocess.check_output(
+        ["cargo", "metadata", "--locked", "--format-version", "1", "--no-deps"], cwd=ROOT
+    )
+    check_layers(json.loads(metadata)["packages"])
+    check_docs(ROOT)
     print("Workspace layers and documentation links OK")
 
 
-def prepare():
-    lock = ROOT / "Cargo.lock"
-    if not lock.exists():
-        subprocess.run(["cargo", "generate-lockfile"], cwd=ROOT, check=True)
-        print("First bootstrap: include Cargo.lock in the initial PR.")
-    subprocess.run(["cargo", "metadata", "--locked", "--format-version", "1", "--no-deps"],
-                   cwd=ROOT, stdout=subprocess.DEVNULL, check=True)
-
-
 def build_docs():
-    validate()
-    # The plugin installs its vendored JS into a disposable book, never into docs/.
-    shutil.copytree(ROOT / "docs", BOOK / "src", dirs_exist_ok=True)
-    shutil.copyfile(ROOT / "book.toml", BOOK / "book.toml")
-    subprocess.run(["mdbook-mermaid", "install", "."], cwd=BOOK, check=True)
-    subprocess.run(["mdbook", "build"], cwd=BOOK, check=True)
+    check_docs(ROOT)
+    # Never modify sources or reuse removed chapters on the next build.
+    with tempfile.TemporaryDirectory(prefix="sw-manual-") as directory:
+        book = Path(directory)
+        shutil.copytree(ROOT / "docs", book / "src")
+        shutil.copyfile(ROOT / "book.toml", book / "book.toml")
+        subprocess.run(["mdbook-mermaid", "install", "."], cwd=book, check=True)
+        subprocess.run(["mdbook", "build", "--dest-dir", str(BOOK)], cwd=book, check=True)
 
 
 if __name__ == "__main__":
-    commands = {"validate": validate, "prepare": prepare, "docs": build_docs}
+    commands = {"validate": validate, "docs": build_docs}
     parser = argparse.ArgumentParser()
     parser.add_argument("command", choices=commands)
     commands[parser.parse_args().command]()
