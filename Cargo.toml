@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/rules", "crates/client"]
+members = ["crates/client"]
 
 [workspace.package]
 version = "0.1.0"
@@ -9,13 +9,11 @@ rust-version = "1.100"
 publish = false
 
 [workspace.dependencies]
-sw-core = { path = "crates/core" }
-sw-rules = { path = "crates/rules" }
+taleaxis-core = { version = "=0.1.0", git = "https://github.com/TaleAxis/rules-engine.git", rev = "76ce7e681fbb3eef0683443d753bea2dec277b6f" }
+taleaxis-system = { version = "=0.1.0", git = "https://github.com/TaleAxis/rules-engine.git", rev = "76ce7e681fbb3eef0683443d753bea2dec277b6f" }
 bevy = { version = "=0.18.1", default-features = false, features = [
     "std", "default_app", "multi_threaded", "bevy_winit", "x11", "2d_bevy_render",
 ] }
-proptest = "=1.12.0"
-criterion = { version = "=0.8.2", default-features = false, features = ["cargo_bench_support"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
@@ -39,16 +37,6 @@ max-cognitive = 15
 threshold = 3.0
 production = true
 ignore-imports = true
-
-[[workspace.metadata.fallow.boundaries.crates]]
-rule = "core-is-independent"
-from = ["sw-core"]
-deny = ["sw-rules", "sw-client"]
-
-[[workspace.metadata.fallow.boundaries.crates]]
-rule = "rules-are-headless"
-from = ["sw-rules"]
-deny = ["sw-client"]
 
 [profile.dev]
 debug = 1
