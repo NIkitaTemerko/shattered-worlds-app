@@ -7,13 +7,15 @@ import re
 import shutil
 import subprocess
 import tempfile
+import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 BOOK = ROOT / "target" / "manual" / "book"
 CRATES_IO = "registry+https://github.com/rust-lang/crates.io-index"
 ENGINE_SOURCE = "git+https://github.com/TaleAxis/rules-engine.git?rev="
-ENGINE_CRATES = {"taleaxis-core", "taleaxis-system"}
+REQUIRED_DIRECT = {"taleaxis-core", "taleaxis-system"}
+ENGINE_CRATES = REQUIRED_DIRECT | {"taleaxis-rules"}
 
 
 def check_layers(packages):
@@ -34,10 +36,21 @@ def check_layers(packages):
                 found.add(name)
         elif source != CRATES_IO:
             raise ValueError(f"{name} must come from crates.io")
-    if found != ENGINE_CRATES:
+    if not REQUIRED_DIRECT.issubset(found):
         raise ValueError("The client requires taleaxis-core and taleaxis-system")
     if len(revisions) != 1:
         raise ValueError("All engine dependencies must use the same revision")
+    return revisions.pop()
+
+
+def check_locked_engine(packages, revision):
+    # Cargo metadata --no-deps reports declarations but omits transitive crates
+    # and the resolved source after a local [patch] override.
+    expected = f"{ENGINE_SOURCE}{revision}#{revision}"
+    for name in sorted(ENGINE_CRATES):
+        sources = [pkg.get("source") for pkg in packages if pkg["name"] == name]
+        if sources != [expected]:
+            raise ValueError(f"Cargo.lock must contain exactly one {name} from {expected}")
 
 
 def local_links(page, root):
@@ -75,7 +88,9 @@ def validate():
     metadata = subprocess.check_output(
         ["cargo", "metadata", "--locked", "--format-version", "1", "--no-deps"], cwd=ROOT
     )
-    check_layers(json.loads(metadata)["packages"])
+    revision = check_layers(json.loads(metadata)["packages"])
+    with (ROOT / "Cargo.lock").open("rb") as lock:
+        check_locked_engine(tomllib.load(lock)["package"], revision)
     check_docs(ROOT)
     print("Workspace layers and documentation links OK")
 

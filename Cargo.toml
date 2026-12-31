@@ -38,6 +38,18 @@ threshold = 3.0
 production = true
 ignore-imports = true
 
+[[workspace.metadata.fallow.boundaries.sources]]
+rule = "headless-check-without-renderer-or-network"
+paths = ["crates/client/src/lib.rs"]
+scope = "production"
+deny = ["bevy::", "std::net"]
+
+[[workspace.metadata.fallow.boundaries.sources]]
+rule = "desktop-entry-delegates-manifest-loading"
+paths = ["crates/client/src/main.rs"]
+scope = "production"
+deny = ["taleaxis_system::", "std::fs"]
+
 [profile.dev]
 debug = 1
 

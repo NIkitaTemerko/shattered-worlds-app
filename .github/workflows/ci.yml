@@ -33,3 +33,4 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/toolchain
       - run: cargo run --locked -p taleaxis-client -- --smoke-test
+      - run: cargo test --locked -p taleaxis-client --test smoke_cli

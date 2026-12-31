@@ -18,6 +18,33 @@ class LayerTests(unittest.TestCase):
     def test_matching_engine_pins(self):
         project.check_layers([self.client])
 
+    def test_direct_rules_must_share_the_same_git_source(self):
+        rules = {"name": "taleaxis-rules", "kind": None, "rename": "actions",
+                 "source": project.CRATES_IO}
+        self.client["dependencies"].append(rules)
+        with self.assertRaisesRegex(ValueError, "full Git revision"):
+            project.check_layers([self.client])
+        rules["source"] = project.ENGINE_SOURCE + "b" * 40
+        with self.assertRaisesRegex(ValueError, "same revision"):
+            project.check_layers([self.client])
+        rules["source"] = self.core["source"]
+        project.check_layers([self.client])
+
+    def test_locked_rules_cannot_be_replaced_or_duplicated(self):
+        revision = project.check_layers([self.client])
+        expected = self.core["source"] + "#" + "a" * 40
+        packages = [{"name": name, "source": expected}
+                    for name in ("taleaxis-core", "taleaxis-system", "taleaxis-rules")]
+        project.check_locked_engine(packages, revision)
+        for bad in [None, project.CRATES_IO, self.core["source"] + "#" + "b" * 40]:
+            with self.subTest(source=bad), self.assertRaisesRegex(ValueError, "taleaxis-rules"):
+                project.check_locked_engine([*packages[:2], {
+                    "name": "taleaxis-rules", "source": bad
+                }], revision)
+        for altered in [packages[:2], [*packages, packages[-1]]]:
+            with self.assertRaisesRegex(ValueError, "taleaxis-rules"):
+                project.check_locked_engine(altered, revision)
+
     def test_no_bundled_engine_or_missing_client(self):
         for packages in ([], [self.client, {"name": "taleaxis-core"}]):
             with self.assertRaisesRegex(ValueError, "Only taleaxis-client"):
