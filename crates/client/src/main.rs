@@ -5,9 +5,11 @@ use std::path::Path;
 use bevy::prelude::*;
 use taleaxis_client::self_check;
 
+const SMOKE_TEST_FLAG: &str = "--smoke-test";
+
 fn main() -> AppExit {
     let mut args = std::env::args_os().skip(1);
-    if args.next().is_some_and(|arg| arg == "--smoke-test") {
+    if args.next().is_some_and(|arg| arg == SMOKE_TEST_FLAG) {
         return match self_check(args.next().as_deref().map(Path::new)) {
             Ok(summary) => {
                 println!("{summary}");
