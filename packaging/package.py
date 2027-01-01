@@ -1,4 +1,4 @@
-"""Build one native installer. Never publish or upload from this process."""
+"""Build and test native packages. No GitHub release is created here."""
 from __future__ import annotations
 
 import json
@@ -14,7 +14,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "dist"
-NAME = "shattered-worlds"
+NAME = "taleaxis"
 
 
 def run(*args, **kwargs):
@@ -48,8 +48,8 @@ def macos(work, app, prefix, signed):
     contents.mkdir()
     shutil.move(app, contents / app.name)
     (contents / "Applications").symlink_to("/Applications")
-    image = DIST / f"{prefix}.dmg"
-    run("hdiutil", "create", "-ov", "-format", "UDZO", "-volname", "Shattered Worlds",
+    image = work / f"{prefix}.dmg"
+    run("hdiutil", "create", "-ov", "-format", "UDZO", "-volname", "TaleAxis Tabletop",
         "-srcfolder", contents, image)
     if signed:
         run("codesign", "--sign", identity, "--timestamp", image)
@@ -64,6 +64,7 @@ def macos(work, app, prefix, signed):
         smoke(mount / app.name / "Contents" / "MacOS" / NAME)
     finally:
         run("hdiutil", "detach", mount)
+    shutil.copy2(image, DIST)
 
 
 def sign_windows(path):
@@ -73,54 +74,73 @@ def sign_windows(path):
     run(signer, "verify", "/pa", path)
 
 
+def smoke_nsis(installer, installed, binary_name):
+    # NSIS takes the final path unquoted, even with spaces. Use a Windows
+    # command line (no shell). _?= waits for the real uninstaller to finish.
+    uninstaller = installed / "uninstall.exe"
+    try:
+        subprocess.run(f'"{installer}" /S /NS /D={installed}', check=True, timeout=120)
+        smoke(installed / binary_name)
+        if not uninstaller.is_file():
+            raise RuntimeError("NSIS did not install its uninstaller")
+    finally:
+        if uninstaller.is_file():
+            subprocess.run(f'"{uninstaller}" /S _?={installed}', check=True, timeout=120)
+
+
 def windows(work, installer, binary, prefix, signed):
     if signed:
         sign_windows(installer)
-    dest = DIST / f"{prefix}-setup.exe"
-    shutil.copy2(installer, dest)
-    with zipfile.ZipFile(DIST / f"{prefix}-portable.zip", "w", zipfile.ZIP_DEFLATED) as archive:
+    portable = work / f"{prefix}-portable.zip"
+    with zipfile.ZipFile(portable, "w", zipfile.ZIP_DEFLATED) as archive:
         archive.write(binary, binary.name)
-    # NSIS silent installation is restricted to ephemeral CI runners.
-    if os.getenv("GITHUB_ACTIONS") == "true":
-        installed = work / "installed"
-        try:
-            run(dest, "/S", f"/D={installed}", timeout=120)
-            smoke(installed / binary.name)
-        finally:
-            uninstaller = installed / "uninstall.exe"
-            if uninstaller.exists():
-                run(uninstaller, "/S", timeout=120)
+    with zipfile.ZipFile(portable) as archive:
+        extracted = archive.extract(binary.name, work / "portable")
+    smoke(Path(extracted))
+    # NSIS also changes the registry. Only install on disposable hosted runners.
+    if os.getenv("GITHUB_ACTIONS") == "true" and os.getenv("RUNNER_ENVIRONMENT") == "github-hosted":
+        smoke_nsis(installer, work / "installed", binary.name)
+    shutil.copy2(installer, DIST / f"{prefix}-setup.exe")
+    shutil.copy2(portable, DIST)
+
+
+def bundle(work, fmt, app_version):
+    config = json.loads((ROOT / "packaging/packager.json").read_text(encoding="utf-8"))
+    out = work / "out"
+    out.mkdir()
+    config.update(version=app_version, binariesDir=str(work), outDir=str(out), formats=[fmt])
+    path = work / "packager.json"
+    path.write_text(json.dumps(config), encoding="utf-8")
+    # Resolve rustup from the repo and use only our explicit standalone config.
+    run("cargo", "packager", "--config", path, cwd=ROOT)
+    pattern = "*.app" if fmt == "app" else "*-setup.exe"
+    files = list(out.glob(pattern))
+    if len(files) != 1:
+        raise RuntimeError(f"Expected one {pattern} under {out}, got {files}")
+    return files[0]
 
 
 def package():
     suffix, fmt = target()
     signed = os.getenv("SW_SIGN") == "true"
-    prefix = f"ShatteredWorlds-{version()}-{suffix}"
-    run("cargo", "build", "--locked", "--release", "-p", "sw-client", cwd=ROOT)
+    app_version = version()
+    prefix = f"TaleAxis-{app_version}-{suffix}"
+    run("cargo", "build", "--locked", "--release", "-p", "taleaxis-client", cwd=ROOT)
     binary_name = NAME + (".exe" if fmt == "nsis" else "")
     binary_path = ROOT / os.environ.get("CARGO_TARGET_DIR", "target") / "release" / binary_name
     DIST.mkdir(exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="sw-package-") as directory:
+    with tempfile.TemporaryDirectory(prefix="taleaxis-package-") as directory:
         work = Path(directory)
         binary = work / binary_name
         shutil.copy2(binary_path, binary)
         if signed and fmt == "nsis":
             sign_windows(binary)
         smoke(binary)
-        config = json.loads((ROOT / "packaging/packager.json").read_text(encoding="utf-8"))
-        out = work / "out"
-        out.mkdir()
-        config.update(version=version(), binariesDir=str(work), outDir=str(out), formats=[fmt])
-        (work / "packager.json").write_text(json.dumps(config), encoding="utf-8")
-        run("cargo", "packager", "--release", cwd=work)
-        pattern = "*.app" if fmt == "app" else "*.exe"
-        files = list(out.glob(pattern))
-        if len(files) != 1:
-            raise RuntimeError(f"Expected one {pattern} under {out}, got {files}")
+        package_file = bundle(work, fmt, app_version)
         if fmt == "app":
-            macos(work, files[0], prefix, signed)
+            macos(work, package_file, prefix, signed)
         else:
-            windows(work, files[0], binary, prefix, signed)
+            windows(work, package_file, binary, prefix, signed)
 
 
 if __name__ == "__main__":

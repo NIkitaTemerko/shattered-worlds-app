@@ -1,7 +1,8 @@
 {
-  "productName": "Shattered Worlds",
+  "name": "taleaxis-client",
+  "productName": "TaleAxis Tabletop",
   "identifier": "io.github.nikitatemerko.shatteredworlds",
-  "publisher": "Shattered Worlds",
-  "description": "Осколки миров · виртуальный игровой стол",
-  "binaries": [{ "path": "shattered-worlds", "main": true }]
+  "publisher": "TaleAxis",
+  "description": "Виртуальный стол для настольных ролевых игр",
+  "binaries": [{ "path": "taleaxis", "main": true }]
 }

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/rules", "crates/client"]
+members = ["crates/client"]
 
 [workspace.package]
 version = "0.1.0"
@@ -9,13 +9,11 @@ rust-version = "1.100"
 publish = false
 
 [workspace.dependencies]
-sw-core = { path = "crates/core" }
-sw-rules = { path = "crates/rules" }
+taleaxis-core = { version = "=0.1.0", git = "https://github.com/TaleAxis/rules-engine.git", rev = "76ce7e681fbb3eef0683443d753bea2dec277b6f" }
+taleaxis-system = { version = "=0.1.0", git = "https://github.com/TaleAxis/rules-engine.git", rev = "76ce7e681fbb3eef0683443d753bea2dec277b6f" }
 bevy = { version = "=0.18.1", default-features = false, features = [
     "std", "default_app", "multi_threaded", "bevy_winit", "x11", "2d_bevy_render",
 ] }
-proptest = "=1.12.0"
-criterion = { version = "=0.8.2", default-features = false, features = ["cargo_bench_support"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
@@ -23,13 +21,24 @@ unreachable_pub = "warn"
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+allow_attributes_without_reason = "deny"
 dbg_macro = "deny"
+exit = "deny"
+expect_used = "deny"
+indexing_slicing = "deny"
+large_stack_frames = "deny"
+lossy_float_literal = "deny"
+map_err_ignore = "deny"
+mem_forget = "deny"
+needless_pass_by_ref_mut = "deny"
+panic = "deny"
+redundant_clone = "warn"
 todo = "deny"
 unimplemented = "deny"
+unreachable = "deny"
+unused_result_ok = "deny"
 unwrap_used = "deny"
-large_types_passed_by_value = "warn"
-inefficient_to_string = "warn"
-redundant_clone = "warn"
 
 [workspace.metadata.fallow.complexity]
 max-cyclomatic = 15
@@ -40,15 +49,17 @@ threshold = 3.0
 production = true
 ignore-imports = true
 
-[[workspace.metadata.fallow.boundaries.crates]]
-rule = "core-is-independent"
-from = ["sw-core"]
-deny = ["sw-rules", "sw-client"]
+[[workspace.metadata.fallow.boundaries.sources]]
+rule = "headless-check-without-renderer-or-network"
+paths = ["crates/client/src/lib.rs"]
+scope = "production"
+deny = ["bevy::", "std::net"]
 
-[[workspace.metadata.fallow.boundaries.crates]]
-rule = "rules-are-headless"
-from = ["sw-rules"]
-deny = ["sw-client"]
+[[workspace.metadata.fallow.boundaries.sources]]
+rule = "desktop-entry-delegates-manifest-loading"
+paths = ["crates/client/src/main.rs"]
+scope = "production"
+deny = ["taleaxis_system::", "std::fs"]
 
 [profile.dev]
 debug = 1

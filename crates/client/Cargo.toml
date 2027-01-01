@@ -1,5 +1,5 @@
 [package]
-name = "sw-client"
+name = "taleaxis-client"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,10 +9,15 @@ publish.workspace = true
 workspace = true
 
 [[bin]]
-name = "shattered-worlds"
+name = "taleaxis"
 path = "src/main.rs"
+required-features = ["desktop"]
+
+[features]
+default = ["desktop"]
+desktop = ["dep:bevy"]
 
 [dependencies]
-bevy.workspace = true
-sw-core.workspace = true
-sw-rules.workspace = true
+bevy = { workspace = true, optional = true }
+taleaxis-core.workspace = true
+taleaxis-system.workspace = true
